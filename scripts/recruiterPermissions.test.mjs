@@ -41,6 +41,8 @@ import { dropDemoCompSrc, isDemoCompPrisma, demoCompPinsHold } from './lib/demoC
 import { dropDacSrc, isDacPrisma, dacMigrationPinHolds, dacRoutePinHolds } from './lib/dashboardAdminControlsAllowance.mjs';
 import { dropNavHomepageSrc } from './lib/navHomepageAllowance.mjs';
 import { isUgcPrisma, ugcSchemaPinHolds, ugcMigrationPinHolds, dropUausSrc, uausLinePinHolds, UAUS_BASE } from './lib/uploadAuthUgcSupportAllowance.mjs';
+import { isLcflPrisma, lcflSchemaPinHolds, lcflMigrationPinHolds } from './lib/landingCodFormAllowance.mjs';
+import { dropLcflSrc } from './lib/landingCodFormAllowance.mjs';
 import { dropRwSrc, rwRoutePinHolds } from './lib/recentWinnersAllowance.mjs';
 import { isPayoutBankPrisma, dropPayoutBankSrc, pbIdenticalExceptPinned, pbLinePinHolds, pbMigrationPinHolds, pbSchemaPinHolds, PB_BASE } from './lib/payoutBanksAllowance.mjs';
 
@@ -750,8 +752,9 @@ console.log('\n4. Regression and scope');
   // Affiliate Dashboard & Admin Controls: its ONE additive migration 20261114 is dropped here (SHA-256 pinned, asserted below).
   // Phase 4 (bank logo picker): its ONE additive migration 20261115 is dropped here (SHA-256 pinned with its schema lines, asserted below).
   // Demo UGC Videos (simulation only): its ONE additive migration 20261116 likewise (scripts/lib/uploadAuthUgcSupportAllowance.mjs).
-  const prismaAll = [...new Set([...prismaChanged, ...prismaNew])].filter((f) => !isDemoCompPrisma(f) && !isDacPrisma(f) && !isPayoutBankPrisma(f) && !isUgcPrisma(f)).sort();
+  const prismaAll = [...new Set([...prismaChanged, ...prismaNew])].filter((f) => !isDemoCompPrisma(f) && !isDacPrisma(f) && !isPayoutBankPrisma(f) && !isUgcPrisma(f) && !isLcflPrisma(f)).sort();
   ok('Demo UGC Videos allowance: its schema lines and migration are exactly the pinned ones', ugcSchemaPinHolds() && ugcMigrationPinHolds());
+  ok('Landing COD form language allowance: its schema lines and migration are exactly the pinned ones', lcflSchemaPinHolds() && lcflMigrationPinHolds());
   ok('Dashboard & Admin Controls allowance: its migration is exactly the pinned one', dacMigrationPinHolds());
   ok('Phase 4 payout-bank allowance: its schema lines and migration are exactly the pinned ones', pbSchemaPinHolds() && pbMigrationPinHolds());
   { const pins = demoCompPinsHold(); ok('Demo Competition allowance: its schema blocks and migration are exactly the pinned ones', pins.schema && pins.migration, pins); }
@@ -774,7 +777,7 @@ console.log('\n4. Regression and scope');
   // (scripts/lib/payoutBanksAllowance.mjs); the financial files it edits are line-pinned there and checked by the byte-identity pins.
   // Combined task (upload/auth fix, Demo UGC Videos, WhatsApp support — approved): its exact src files are dropped unless the list
   // below already names them (scripts/lib/uploadAuthUgcSupportAllowance.mjs; the two guarded auth files are line-pinned there).
-  ok('src/ changed versus the Part 4 base ONLY in the exact Part 4 files', ((exp) => eq(dropRwSrc(dropUausSrc(dropPayoutBankSrc(dropNavHomepageSrc(dropDacSrc(allSrc, exp), exp), exp), exp), exp), exp))([
+  ok('src/ changed versus the Part 4 base ONLY in the exact Part 4 files', ((exp) => eq(dropLcflSrc(dropRwSrc(dropUausSrc(dropPayoutBankSrc(dropNavHomepageSrc(dropDacSrc(allSrc, exp), exp), exp), exp), exp), exp), exp))([
     'src/app/admin/recruiters/page.jsx', 'src/app/api/admin/recruiters/[id]/permissions/route.js',
     'src/app/recruiter/affiliates/activation/page.jsx', 'src/app/recruiter/affiliates/new/page.jsx',
     'src/app/recruiter/network/networkUi.jsx', 'src/app/recruiter/network/page.jsx', 'src/app/recruiter/network/stats/page.jsx', 'src/app/recruiter/page.jsx',

@@ -26,6 +26,8 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+// Later schema allowances whose lines are set aside here too (so every guard that strips through these helpers ignores them).
+import { stripLcflSchema, withoutLcflDiffLines } from './landingCodFormAllowance.mjs';
 
 export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 /** Base of this task: the committed Phases 1–4 release candidate. */
@@ -84,7 +86,7 @@ const sha = (s) => createHash('sha256').update(s, 'utf8').digest('hex');
 const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' });
 const changedLines = (file) => git(['diff', UAUS_BASE, '--', file]).split('\n').filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---)/.test(l));
 
-export const ugcSchemaSha = () => sha(changedLines('prisma/schema.prisma').join('\n'));
+export const ugcSchemaSha = () => sha(withoutLcflDiffLines(changedLines('prisma/schema.prisma')).join('\n'));
 export const ugcSchemaPinHolds = () => ugcSchemaSha() === UGC_SCHEMA_SHA;
 export const ugcMigrationSha = () => sha(readFileSync(`${ROOT}${UGC_MIGRATION}`, 'utf8'));
 export const ugcMigrationPinHolds = () => ugcMigrationSha() === UGC_MIGRATION_SHA;
@@ -94,24 +96,24 @@ export const uausLinePinHolds = (file) => !!UAUS_LINE_PINS[file] && uausLinesSha
 /** The schema lines this task ADDS (in file order) — only while the pin holds (otherwise nothing is set aside). */
 function addedSchemaLines() {
   if (!ugcSchemaPinHolds()) return [];
-  return changedLines('prisma/schema.prisma').filter((l) => l[0] === '+').map((l) => l.slice(1));
+  return withoutLcflDiffLines(changedLines('prisma/schema.prisma')).filter((l) => l[0] === '+').map((l) => l.slice(1));
 }
 /** schema.prisma text WITHOUT this task's added lines (what the older guards compare). */
 export function stripUgcSchema(schema) {
   const added = addedSchemaLines();
-  if (!added.length) return schema;
+  if (!added.length) return stripLcflSchema(schema);
   // Remove the added lines as one ordered subsequence, matched greedily from the top.
   const lines = schema.split('\n');
   const out = [];
   let i = 0;
   for (const l of lines) { if (i < added.length && l === added[i]) { i++; continue; } out.push(l); }
-  return i === added.length ? out.join('\n') : schema;
+  return stripLcflSchema(i === added.length ? out.join('\n') : schema);
 }
 const norm = (l) => l[0] + l.slice(1).replace(/\s+/g, ' ').trim();
 /** Remove this task's lines from `git diff` +/- lines of schema.prisma, raw or whitespace-normalized (each at most once). */
 export function withoutUgcDiffLines(lines) {
   const drop = addedSchemaLines().map((l) => norm(`+${l}`));
-  return lines.filter((l) => { const i = drop.indexOf(norm(l)); if (i === -1) return true; drop.splice(i, 1); return false; });
+  return withoutLcflDiffLines(lines.filter((l) => { const i = drop.indexOf(norm(l)); if (i === -1) return true; drop.splice(i, 1); return false; }));
 }
 
 // `node scripts/lib/uploadAuthUgcSupportAllowance.mjs` prints the current pins (for a reviewed refresh).

@@ -444,8 +444,13 @@ console.log("12) MEDIA PIPELINE REUSE — one uploader, not two:");
   ok("thumbnails/responsive variants are still generated", /writeThumbnails/.test(INGEST));
   // Compare inside the function body — the import block lists them in another order.
   const body = INGEST_CODE.slice(INGEST_CODE.indexOf("export async function ingestImageBuffer"));
+  // Storefront / import path (default profile — the importer never passes a profile): unchanged order.
+  const storefront = body.slice(body.indexOf("} else if (!isVideo) {"));
   ok("optimize runs BEFORE watermark (unchanged order)",
-    body.indexOf("optimizeImageBuffer") < body.indexOf("applyWatermark"));
+    storefront.indexOf("optimizeImageBuffer") > -1 && storefront.indexOf("optimizeImageBuffer") < storefront.indexOf("applyWatermark"));
+  // Landing Page Builder profile: the watermark is an overlay applied INSIDE optimizeLandingImage, after the resize.
+  ok("landing profile: watermark passed as an overlay to optimizeLandingImage (applied after the resize)",
+    /profile === 'landing'/.test(body) && /optimizeLandingImage\(out, name, \{ overlay \}\)/.test(body));
   ok("imported media lands in the existing images library", /prisma\.image\.create/.test(INGEST));
   ok("a watermark failure is non-fatal, as before", /console\.warn\('\[watermark\] Skipped:'/.test(INGEST));
 

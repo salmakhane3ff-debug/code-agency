@@ -601,6 +601,9 @@ model LandingPage {
   images        Json           @default("[]")
   productId     String?
   templateType  String         @default("classic")
+  /// Language of this page's COD form + sticky order button: "ar" (RTL) | "fr" (LTR), chosen in the Builder;
+  /// independent of the site / browser / page-content language. CHECK in 20261203_landing_cod_form_language.
+  codFormLanguage String       @default("ar")
   landingEvents LandingEvent[]
   products      Product[]
 

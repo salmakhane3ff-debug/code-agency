@@ -81,6 +81,9 @@ console.log("3) Every key used in the landing files exists (and every key is use
   for (const m of all.matchAll(/["'`]((?:offer|rl|common)_[A-Za-z0-9_]+)["'`]/g)) {
     if (m[1].endsWith("_")) prefixes.add(m[1]); else used.add(m[1]);
   }
+  // The COD form texts are read by src/lib/landingCodForm.js as LANDING_TEXT[lang].offer_form_* (the page's own
+  // COD form language, not the market translator) — count those property reads as uses too.
+  for (const m of stripComments(readFileSync("src/lib/landingCodForm.js", "utf8")).matchAll(/\bt\.((?:offer|rl|common)_[A-Za-z0-9_]+)/g)) used.add(m[1]);
   const unknown = [...used].filter((k) => !(k in ar));
   if (unknown.length) console.log("     unknown keys:", unknown);
   ok(`all ${used.size} literal keys exist in the dictionary`, unknown.length === 0);
@@ -150,7 +153,9 @@ console.log("6) Direction follows the market:");
   ok("recruitment root uses dir/lang from the hook", /<div dir=\{dir\} lang=\{lang\} data-market-scope=\{lang\} className="min-h-screen bg-white/.test(SRC.rlClient));
   ok("recruitment reads the market via useMarketLocale(LANDING_TEXT)", SRC.rlClient.includes("useMarketLocale(LANDING_TEXT)"));
   ok("disabled /tsajlim3ana view is the market-aware client component", SRC.rlPage.includes("<RecruitmentUnavailable />") && /export function RecruitmentUnavailable/.test(SRC.rlClient));
-  ok("sticky CTA inherits the page direction", !/\bdir=/.test(stripComments(SRC.stickyCta)));
+  // The sticky order button now follows the page's COD form language (owner decision): its direction is the one
+  // the page passes (dir={dir} prop — never a hard-coded value).
+  ok("sticky CTA direction comes from the page (prop), never hard-coded", /dir=\{dir\}/.test(stripComments(SRC.stickyCta)) && !/dir=["'](rtl|ltr)["']/.test(stripComments(SRC.stickyCta)));
   ok("offer slider arrows use logical sides + mirrored glyphs", /absolute start-2/.test(SRC.offerClient) && /absolute end-2/.test(SRC.offerClient) && /dir === "rtl" \? "›" : "‹"/.test(SRC.offerClient));
   ok("video slider arrows use logical sides + mirrored chevrons", /absolute start-0/.test(SRC.rlClient) && /absolute end-0/.test(SRC.rlClient) && /dir === "rtl" \? <ChevronRight/.test(SRC.rlClient));
   ok("activity popup pinned to the inline end", /fixed bottom-24 end-4/.test(SRC.offerClient));
@@ -165,9 +170,11 @@ console.log("6) Direction follows the market:");
 console.log("7) Behaviour unchanged (order + tracking plumbing still wired):");
 {
   const o = SRC.offerClient;
-  ok("COD order form still rendered (same props, plus the market texts / direction)",
-    o.includes("<LandingCodForm cfg={cfg} product={product} landingPage={landingPage} focusSignal={ctaFocus} />")
-    && o.includes('<InlineCodForm {...props} text={text} dir={dir} phoneDir="auto" />'));
+  // The COD form follows the PAGE'S own COD form language (Builder setting `codFormLanguage`), no longer the
+  // visitor's market (owner decision — scripts/landingCodFormQuality.test.mjs covers it in full).
+  ok("COD order form still rendered (same props, plus the page's COD form language texts / direction)",
+    o.includes("<LandingCodForm cfg={cfg} product={product} landingPage={landingPage} focusSignal={ctaFocus} formLang={formLang} />")
+    && /<InlineCodForm \{\.\.\.props\} cfg=\{codFormBlockConfig\(cfg\)\} text=\{codFormText\(formLang\)\}\s*dir=\{codFormDir\(formLang\)\} lang=\{formLang\} phoneDir="auto" \/>/.test(o));
   {
     const f = readFileSync("src/components/Product/InlineCodForm.jsx", "utf8");
     ok("the shared COD form keeps its Arabic / RTL defaults (product page unchanged)",

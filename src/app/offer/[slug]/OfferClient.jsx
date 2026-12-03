@@ -12,22 +12,22 @@ import { resolveClickId } from "@/lib/tracking/clickId";
 import { trackClarity } from "@/lib/trackClarity";
 import { useMarketLocale, useMarketPaintGate } from "@/context/useMarketLocale";
 import { LANDING_TEXT } from "@/lib/landingI18n";
+import { codFormLanguageOf, codFormDir, codFormText, codFormBlockConfig, orderButtonLabel } from "@/lib/landingCodForm";
 
 // Visitor-facing chrome follows the market (MA → Arabic/RTL, FR → French/LTR).
 // Admin-authored content (titles, HTML, custom labels, product data) is shown as authored.
 const useLandingT = () => useMarketLocale(LANDING_TEXT);
 
-// The shared COD form (also used by the product page, which keeps its Arabic defaults) with the
-// visitor's market texts and direction; the phone field resolves its own direction (dir="auto") so
-// the typed number always reads left-to-right.
-function LandingCodForm(props) {
-  const { t, dir } = useLandingT();
-  const text = {
-    successTitle: t("offer_form_success_title"), successSub: t("offer_form_success_sub"), heading: t("offer_form_heading"),
-    name: t("offer_form_name"), phone: t("offer_form_phone"), city: t("offer_form_city"), address: t("offer_form_address"),
-    error: t("offer_form_error"), sending: t("offer_form_sending"), submit: t("offer_order_now"),
-  };
-  return <InlineCodForm {...props} text={text} dir={dir} phoneDir="auto" />;
+// The shared COD form (also used by the product page, which keeps its Arabic defaults) in the PAGE'S OWN
+// COD form language (Builder setting `codFormLanguage`: Arabic RTL / French LTR) — never the site, browser
+// or visitor-market language. Every text (title, labels, required / error / loading / success messages,
+// submit) and the direction follow it; builder-default wordings in the block follow it too, custom
+// wordings are kept. The phone field resolves its own direction (dir="auto") so a number reads left-to-right.
+function LandingCodForm({ formLang, cfg, ...props }) {
+  return (
+    <InlineCodForm {...props} cfg={codFormBlockConfig(cfg)} text={codFormText(formLang)}
+      dir={codFormDir(formLang)} lang={formLang} phoneDir="auto" />
+  );
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -297,7 +297,7 @@ function ActivityPopup({ cfg, product }) {
 //  DYNAMIC BLOCK RENDERER
 // ══════════════════════════════════════════════════════════════════════════════
 
-function BlockRenderer({ block, product, landingPage, onBuyNow, onCta, hasOrderForm, ctaFocus, buying }) {
+function BlockRenderer({ block, product, landingPage, onBuyNow, onCta, hasOrderForm, ctaFocus, buying, formLang }) {
   const { t } = useLandingT();
   const { type, config: cfg = {}, visible } = block;
   if (visible === false) return null;
@@ -309,7 +309,9 @@ function BlockRenderer({ block, product, landingPage, onBuyNow, onCta, hasOrderF
       return (
         <div className="relative w-full bg-gray-900">
           {heroImg
-            ? <img src={heroImg} alt={cfg.title || ""} className="w-full max-h-[70vh] object-cover" loading="lazy" style={{ opacity: 1 - (cfg.overlayOpacity ?? 0) }} />
+            // Full opacity: the overlay gradient below already darkens the image behind the title; fading the
+            // image itself on top of that (opacity 1 − overlayOpacity) washed the uploaded photo out.
+            ? <img src={heroImg} alt={cfg.title || ""} className="w-full max-h-[70vh] object-cover" loading="lazy" decoding="async" />
             : <div className="w-full aspect-[4/3] bg-gray-800" />
           }
           <div className="absolute inset-0 flex flex-col justify-end p-5"
@@ -708,7 +710,7 @@ function BlockRenderer({ block, product, landingPage, onBuyNow, onCta, hasOrderF
       return <AudioBlock cfg={cfg} />;
 
     case "orderForm":
-      return <div id="lp-order-form"><LandingCodForm cfg={cfg} product={product} landingPage={landingPage} focusSignal={ctaFocus} /></div>;
+      return <div id="lp-order-form" className="scroll-mt-3"><LandingCodForm cfg={cfg} product={product} landingPage={landingPage} focusSignal={ctaFocus} formLang={formLang} /></div>;
 
     case "upsell": {
       const lpProds = Array.isArray(landingPage?.products) ? landingPage.products : [];
@@ -1327,6 +1329,8 @@ function OfferContent({ initialLandingPage = null, initialProduct = null }) {
   // a configured custom URL redirects, else the existing Buy Now handler runs.
   const ctaBlock     = sections.find((b) => b.type === "cta" && b.visible !== false);
   const hasOrderForm = sections.some((b) => b.type === "orderForm" && b.visible !== false);
+  // The page's own COD form language (Builder) — drives the form AND the sticky order button.
+  const formLang     = codFormLanguageOf(landingPage);
 
   // Scroll to the on-page order form, then focus its first input + play the
   // highlight (via the bumped ctaFocus signal). Returns false if no form exists.
@@ -1334,7 +1338,8 @@ function OfferContent({ initialLandingPage = null, initialProduct = null }) {
     if (typeof document === "undefined") return false;
     const el = document.getElementById("lp-order-form");
     if (!el) return false;
-    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
     setTimeout(() => setCtaFocus((n) => n + 1), 450); // after the scroll settles
     return true;
   };
@@ -1350,7 +1355,12 @@ function OfferContent({ initialLandingPage = null, initialProduct = null }) {
       default:         handleBuyNow();
     }
   };
-  const handleStickyCTA = () => handleCta(ctaBlock?.config?.buttonUrl);
+  // Sticky order button: an on-page COD form always wins (smooth scroll + focus — never a submission);
+  // without a form it keeps the CTA block's action (custom URL) or the Buy Now checkout flow.
+  const handleStickyCTA = () => (hasOrderForm ? scrollToOrderForm() : handleCta(ctaBlock?.config?.buttonUrl));
+  // Shown on every page with an order path (form, CTA block or product) — not only when a CTA block exists.
+  const showSticky = !!(hasOrderForm || ctaBlock || product);
+  const stickyCfg  = { ...(ctaBlock?.config || {}), buttonText: orderButtonLabel(ctaBlock?.config?.buttonText, formLang) };
 
   // ════════════════════════════════════════════════════════════════════════════
   //  Empty by default — only renders what Builder explicitly added
@@ -1370,6 +1380,7 @@ function OfferContent({ initialLandingPage = null, initialProduct = null }) {
             hasOrderForm={hasOrderForm}
             ctaFocus={ctaFocus}
             buying={buying}
+            formLang={formLang}
           />
         ))}
       </div>
@@ -1380,14 +1391,18 @@ function OfferContent({ initialLandingPage = null, initialProduct = null }) {
         return popupBlock ? <ActivityPopup cfg={popupBlock.config || {}} product={product} /> : null;
       })()}
 
-      {/* Sticky CTA — config-driven, COD-form aware; reuses existing handlers.
-          Only renders when the page has a CTA Button block. */}
-      {ctaBlock && (
+      {/* Sticky order button (mobile) — always visible from the first screen (except while the COD form
+          itself is on screen), in the page's COD form language; reuses the CTA block's colours / heading
+          when there is one. One shared form: it scrolls to it, it never submits. */}
+      {showSticky && (
         <StickyCTA
-          cfg={ctaBlock.config || {}}
+          cfg={stickyCfg}
           onOrder={handleStickyCTA}
           buying={buying}
           hideWhenInViewId={hasOrderForm ? "lp-order-form" : undefined}
+          alwaysVisible
+          dir={codFormDir(formLang)}
+          lang={formLang}
         />
       )}
     </div>

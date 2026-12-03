@@ -33,6 +33,7 @@ import { makeRecruiterFakeDb } from './lib/recruiterFakeDb.mjs';
 import { DEMO_COMP_MIGRATION_DIR, isDemoCompPrisma, withoutDemoCompDiffLines, demoCompPinsHold } from './lib/demoCompetitionAllowance.mjs';
 import { DAC_MIGRATION_DIR, isDacPrisma, withoutDacDiffLines, dacSchemaPinHolds, dacMigrationPinHolds } from './lib/dashboardAdminControlsAllowance.mjs';
 import { UGC_MIGRATION_DIR, isUgcPrisma, withoutUgcDiffLines, ugcSchemaPinHolds, ugcMigrationPinHolds } from './lib/uploadAuthUgcSupportAllowance.mjs';
+import { LCFL_MIGRATION_DIR, isLcflPrisma, lcflSchemaPinHolds, lcflMigrationPinHolds } from './lib/landingCodFormAllowance.mjs';
 import { PB_MIGRATION_DIR, isPayoutBankPrisma, withoutPayoutBankDiffLines, pbSchemaPinHolds, pbMigrationPinHolds, pbIdenticalExceptPinned } from './lib/payoutBanksAllowance.mjs';
 
 const RS = await import('../src/lib/services/recruiterRewardService.js');
@@ -701,11 +702,13 @@ console.log('\n8. Static: UI texts, service shape, scope');
   // (scripts/lib/dashboardAdminControlsAllowance.mjs — SHA-256 pinned, asserted just below).
   // Phase 4 (bank logo picker): its migration 20261115 and its exact schema lines likewise (scripts/lib/payoutBanksAllowance.mjs).
   // Demo UGC Videos (simulation only): its migration 20261116 + exact schema lines likewise (scripts/lib/uploadAuthUgcSupportAllowance.mjs).
-  ])].filter((f) => !isDemoCompPrisma(f) && !isDacPrisma(f) && !isPayoutBankPrisma(f) && !isUgcPrisma(f)).sort();
-  const migDirs = readdirSync(join(ROOT, 'prisma/migrations')).filter((d) => /^\d/.test(d) && d !== DEMO_COMP_MIGRATION_DIR && d !== DAC_MIGRATION_DIR && d !== PB_MIGRATION_DIR && d !== UGC_MIGRATION_DIR).sort();
+  // Landing COD form language: its migration 20261203 + exact schema lines likewise (scripts/lib/landingCodFormAllowance.mjs).
+  ])].filter((f) => !isDemoCompPrisma(f) && !isDacPrisma(f) && !isPayoutBankPrisma(f) && !isUgcPrisma(f) && !isLcflPrisma(f)).sort();
+  const migDirs = readdirSync(join(ROOT, 'prisma/migrations')).filter((d) => /^\d/.test(d) && d !== DEMO_COMP_MIGRATION_DIR && d !== DAC_MIGRATION_DIR && d !== PB_MIGRATION_DIR && d !== UGC_MIGRATION_DIR && d !== LCFL_MIGRATION_DIR).sort();
   ok('Dashboard & Admin Controls allowance: its schema lines and migration are exactly the pinned ones', dacSchemaPinHolds() && dacMigrationPinHolds());
   ok('Phase 4 payout-bank allowance: its schema lines and migration are exactly the pinned ones', pbSchemaPinHolds() && pbMigrationPinHolds());
   ok('Demo UGC Videos allowance: its schema lines and migration are exactly the pinned ones', ugcSchemaPinHolds() && ugcMigrationPinHolds());
+  ok('Landing COD form language allowance: its schema lines and migration are exactly the pinned ones', lcflSchemaPinHolds() && lcflMigrationPinHolds());
   { const pins = demoCompPinsHold(); ok('Demo Competition allowance: its schema blocks and migration are exactly the pinned ones', pins.schema && pins.migration, pins); }
   ok('no new migration besides 20261110_recruiter_reward_cycles (Part 3a), 20261111_recruiter_identity_verifications (Part 3c) and 20261112_recruiter_group_rewards (Phase 7); no existing migration edited',
     migChanged.length === 0 && eq(migNew, ['prisma/migrations/20261110_recruiter_reward_cycles/migration.sql', 'prisma/migrations/20261111_recruiter_identity_verifications/migration.sql',

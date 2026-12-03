@@ -24,7 +24,7 @@ import path from 'path';
 import prisma from '../prisma.js';
 import { getWatermarkSettings, applyWatermark } from './watermarkService.js';
 import { validateImage, validateVideo } from '../uploadSecurity.js';
-import { optimizeImageBuffer } from '../imageOptimize.js';
+import { optimizeImageBuffer, optimizeLandingImage } from '../imageOptimize.js';
 import { writeThumbnails } from '../imageThumbnails.js';
 import { saveMedia } from '../cloudinary.js';
 
@@ -45,6 +45,10 @@ export async function ingestImageBuffer(buffer, {
   originalName,
   isVideo = false,
   folder = 'shopgold/uploads',
+  // 'landing' (Landing Page Builder uploads): original kept when web-sized, else one high-quality
+  // width-only pass, watermark on a lossless intermediate (src/lib/imageOptimize.js). Anything else:
+  // the storefront pipeline, unchanged.
+  profile = 'default',
 } = {}) {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
     return { ok: false, error: 'File is empty', status: 400 };
@@ -62,7 +66,14 @@ export async function ingestImageBuffer(buffer, {
   let out = buffer;
 
   // 2 + 3 — image-only post-processing (video is never re-encoded)
-  if (!isVideo) {
+  if (!isVideo && profile === 'landing') {
+    let wm = null;
+    try { wm = await getWatermarkSettings(); } catch (wmErr) { console.warn('[watermark] Skipped:', wmErr.message); }
+    const overlay = wm?.isEnabled
+      ? (buf) => applyWatermark(buf, wm).catch((wmErr) => { console.warn('[watermark] Skipped:', wmErr.message); return buf; })
+      : null;
+    out = await optimizeLandingImage(out, name, { overlay });
+  } else if (!isVideo) {
     out = await optimizeImageBuffer(out, name);
     try {
       const wm = await getWatermarkSettings();

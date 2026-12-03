@@ -211,6 +211,9 @@ function UploadImageButton({ onUploaded, accept = "image/*", label = "Upload ima
     try {
       const fd = new FormData();
       fd.append("file", file);
+      // Landing profile: keep the uploaded original when it is already web-sized, otherwise one high-quality
+      // width-only resize — never the storefront's 1600 px longest-side clamp that blurred tall images.
+      fd.append("profile", "landing");
       const r = await fetch("/api/image", { method: "POST", body: fd });
       const d = await r.json();
       if (d.url) onUploaded(d.url);
@@ -253,7 +256,27 @@ function ImagesArrayEditor({ images, onChange }) {
   );
 }
 
-function BlockSettingsForm({ block, onUpdate }) {
+// ── COD Form Language (page setting) ────────────────────────────────────────
+// The language of THIS page's COD form + sticky order button (labels, messages, RTL/LTR). Saved on the page
+// (landing_pages.codFormLanguage); never derived from the site, browser or page-content language.
+const COD_FORM_LANGUAGE_OPTIONS = [["ar", "العربية"], ["fr", "Français"]];
+function CodFormLanguagePicker({ value, onChange, compact = false, showLabel = true }) {
+  return (
+    <div role="radiogroup" aria-label="COD Form Language" data-cod-form-language-picker
+      className={cls("flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50", compact ? "px-1 py-0.5" : "p-1")}>
+      {showLabel && <span className={cls("text-[10px] font-semibold text-emerald-800 px-1", compact ? "hidden md:inline" : "")}>🧾 COD Form Language</span>}
+      {COD_FORM_LANGUAGE_OPTIONS.map(([v, label]) => (
+        <button key={v} type="button" role="radio" aria-checked={value === v} onClick={() => onChange(v)} data-cod-form-language={v}
+          className={cls("px-2 py-1 text-[11px] font-bold rounded-lg transition-colors",
+            value === v ? "bg-emerald-600 text-white shadow-sm" : "text-emerald-800 hover:bg-emerald-100")}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function BlockSettingsForm({ block, onUpdate, codFormLanguage, onCodFormLanguage }) {
   const cfg = block.config || {};
   const set = (k, v) => onUpdate({ ...block, config: { ...cfg, [k]: v } });
 
@@ -725,12 +748,15 @@ function BlockSettingsForm({ block, onUpdate }) {
 
     case "orderForm": return (
       <div className="space-y-3">
+        <FieldRow label="COD Form Language" hint="Langue du formulaire et du bouton flottant (titre, champs, messages, sens RTL/LTR) — indépendante de la langue du site. Enregistrée avec la page.">
+          <CodFormLanguagePicker value={codFormLanguage} onChange={onCodFormLanguage} showLabel={false} />
+        </FieldRow>
         <FieldRow label="Linked product ID" hint="Leave blank to use page's main product">
           <TextInput value={cfg.productId} onChange={(v) => set("productId", v)} placeholder="Product UUID (optional)" />
         </FieldRow>
-        <FieldRow label="Button text">
-          <div className="grid grid-cols-3 gap-1">
-            {["اطلب الآن", "احجز الآن", "Buy Now"].map((t) => (
+        <FieldRow label="Button text" hint="« اطلب الآن » / « Commander maintenant » suivent la langue du formulaire ; un texte personnalisé est affiché tel quel.">
+          <div className="grid grid-cols-2 gap-1">
+            {["اطلب الآن", "احجز الآن", "Commander maintenant", "Buy Now"].map((t) => (
               <button key={t} type="button" onClick={() => set("buttonText", t)}
                 className={cls("text-[10px] py-1 rounded border transition-colors", cfg.buttonText === t ? "bg-violet-500 text-white border-violet-500" : "border-gray-200 text-gray-600 hover:bg-gray-50")}>
                 {t}
@@ -1106,7 +1132,7 @@ function BlockPicker({ onAdd }) {
 //  RIGHT PANEL: SETTINGS
 // ══════════════════════════════════════════════════════════════════════════════
 
-function SettingsPanel({ block, onUpdate, landingPage, products }) {
+function SettingsPanel({ block, onUpdate, landingPage, products, codFormLanguage, onCodFormLanguage }) {
   if (!block) {
     return (
       <div className="p-5 flex flex-col items-center justify-center h-full text-center">
@@ -1136,7 +1162,8 @@ function SettingsPanel({ block, onUpdate, landingPage, products }) {
 
       {/* Settings form */}
       <div className="flex-1 overflow-y-auto p-4">
-        <BlockSettingsForm block={block} onUpdate={onUpdate} products={products} landingPage={landingPage} />
+        <BlockSettingsForm block={block} onUpdate={onUpdate} products={products} landingPage={landingPage}
+          codFormLanguage={codFormLanguage} onCodFormLanguage={onCodFormLanguage} />
       </div>
     </div>
   );
@@ -1212,6 +1239,7 @@ export default function BuilderPage() {
   const [saving,       setSaving]       = useState(false);
   const [saved,        setSaved]        = useState(false);
   const [templateType, setTemplateType] = useState("classic");
+  const [codFormLanguage, setCodFormLanguage] = useState("ar"); // page setting (saved with the page)
   const [products,     setProducts]     = useState([]);
   const [showSaveTpl,  setShowSaveTpl]  = useState(false);
   const [generating,   setGenerating]   = useState(false);
@@ -1230,6 +1258,7 @@ export default function BuilderPage() {
         setLandingPage(lp);
         setBlocks(Array.isArray(lp.sections) ? lp.sections : []);
         setTemplateType(lp.templateType || "classic");
+        setCodFormLanguage(lp.codFormLanguage === "fr" ? "fr" : "ar");
       }
       setProducts(Array.isArray(prods) ? prods : []);
       setLoading(false);
@@ -1325,7 +1354,7 @@ export default function BuilderPage() {
       await fetch("/api/landing-page", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ _id: id, sections: blocks, templateType }),
+        body: JSON.stringify({ _id: id, sections: blocks, templateType, codFormLanguage }),
       });
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
@@ -1394,6 +1423,9 @@ export default function BuilderPage() {
             <option value="video-first">Video First</option>
           </select>
         </div>
+
+        {/* COD Form Language — page setting, always visible */}
+        <CodFormLanguagePicker value={codFormLanguage} onChange={setCodFormLanguage} compact />
 
         {/* Smart fill (AI) */}
         <button onClick={handleSmartFill} disabled={generating}
@@ -1538,6 +1570,8 @@ export default function BuilderPage() {
             onUpdate={updateBlock}
             landingPage={landingPage}
             products={products}
+            codFormLanguage={codFormLanguage}
+            onCodFormLanguage={setCodFormLanguage}
           />
         </div>
       </div>

@@ -59,7 +59,9 @@ export const POST = withAdminAuth(async (req) => {
     const isVideo = file.type?.startsWith('video/') ||
       /\.(mp4|webm|mov|ogg)$/i.test(file.name);
 
-    const res = await ingestImageBuffer(buffer, { originalName: file.name, isVideo });
+    // Landing Page Builder uploads ask for the high-quality landing profile; every other caller is unchanged.
+    const profile = formData.get('profile') === 'landing' ? 'landing' : 'default';
+    const res = await ingestImageBuffer(buffer, { originalName: file.name, isVideo, profile });
     if (!res.ok) {
       return Response.json({ error: res.error }, { status: res.status });
     }

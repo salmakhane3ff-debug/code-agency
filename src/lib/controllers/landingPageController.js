@@ -37,6 +37,7 @@ import {
   deleteTemplate,
 } from '../services/landingPageService.js';
 import { badRequest, notFound, serverError } from '../utils/apiResponse.js';
+import { isCodFormLanguage } from '../landingCodForm.js';
 
 // ── GET /api/landing-page ─────────────────────────────────────────────────────
 
@@ -93,6 +94,10 @@ export async function updateLandingPageHandler(req) {
     const lpId = _id || id;
 
     if (!lpId) return badRequest('_id is required for update');
+    // COD form language (Builder page setting): only "ar" | "fr" (also enforced by a DB CHECK).
+    if ('codFormLanguage' in rest && !isCodFormLanguage(rest.codFormLanguage)) {
+      return badRequest('codFormLanguage must be "ar" or "fr"');
+    }
 
     const lp = await updateLandingPage(lpId, rest);
     if (!lp) return notFound('Landing page not found');

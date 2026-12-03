@@ -30,6 +30,8 @@ const DEFAULT_TEXT = Object.freeze({
   error: "حدث خطأ، يرجى المحاولة مرة أخرى.",
   sending: "جارٍ الإرسال…",
   submit: "اطلب الآن",
+  requiredName: "يرجى إدخال الاسم الكامل.",
+  requiredPhone: "يرجى إدخال رقم الهاتف.",
 });
 
 function imgSrc(v) {
@@ -49,19 +51,34 @@ export default function InlineCodForm({
   // Bump this counter (from the product page's Buy Now) to focus the first field
   // and play a subtle highlight so the customer immediately notices the form.
   focusSignal = 0,
-  // Optional texts / direction for a market-localized caller (the /offer landing page passes the
-  // visitor's market — MA Arabic RTL / FR French LTR). Without them the form renders exactly as
-  // before (Arabic, RTL), so the product page is unchanged.
+  // Optional texts / direction / language. The /offer landing page passes the page's own COD form
+  // language (Builder setting: Arabic RTL or French LTR — never the site / browser language). Without
+  // them the form renders as before (Arabic, RTL), so the product page is unchanged.
   text = null,
   dir = "rtl",
+  lang = undefined,
   phoneDir = undefined,
 }) {
   const tx = { ...DEFAULT_TEXT, ...(text || {}) };
   const [form,   setForm]   = useState({ name: "", phone: "", city: "", address: "" });
   const [status, setStatus] = useState("idle"); // idle | submitting | success | error
-  const setF = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  // Required-field messages in the form's own language (the browser's native bubbles would use the
+  // BROWSER language): { name?: true, phone?: true }.
+  const [missing, setMissing] = useState({});
+  const setF = (k, v) => {
+    setForm((f) => ({ ...f, [k]: v }));
+    if (missing[k] && String(v).trim()) setMissing((m) => ({ ...m, [k]: false }));
+  };
   const nameRef = useRef(null);
+  const phoneRef = useRef(null);
   const cardRef = useRef(null);
+  // One order per submission: a second tap / Enter while a request is in flight (or after success) is ignored.
+  const inFlight = useRef(false);
+  // Field direction set INLINE: the site-wide `[dir="rtl"] input { direction: rtl }` rule (globals.css) matches any
+  // input under an RTL <html>, so without this a French (LTR) form on the Arabic site had right-to-left inputs.
+  // The product page (dir "rtl", no phoneDir) resolves to exactly what that rule already applied.
+  const fieldStyle = { direction: dir, textAlign: "start" };
+  const phoneStyle = { direction: phoneDir === "auto" ? (form.phone ? "ltr" : dir) : (phoneDir || dir), textAlign: "start" };
 
   useEffect(() => {
     if (!focusSignal) return; // landing usage never signals → no focus/animation
@@ -77,7 +94,15 @@ export default function InlineCodForm({
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!validateCodForm(form).valid) return;
+    if (inFlight.current) return;
+    const check = validateCodForm(form);
+    if (!check.valid) {
+      setMissing(Object.fromEntries(check.errors.map((k) => [k, true])));
+      (check.errors.includes("name") ? nameRef : phoneRef).current?.focus();
+      return;
+    }
+    setMissing({});
+    inFlight.current = true;
     setStatus("submitting");
     try {
       const prefix    = orderSource === "product" ? "pp" : "lp";
@@ -132,18 +157,20 @@ export default function InlineCodForm({
             }).catch(() => {});
           }
         } catch {}
-        setStatus("success");
+        setStatus("success"); // the form is replaced by the confirmation: inFlight stays set (no second order)
       } else {
+        inFlight.current = false;
         setStatus("error");
       }
     } catch {
+      inFlight.current = false;
       setStatus("error");
     }
   };
 
   if (status === "success") {
     return (
-      <div className="px-4 py-3">
+      <div className="px-4 py-3" dir={dir} lang={lang} role="status">
         <div className="bg-green-50 border border-green-200 rounded-2xl p-6 text-center space-y-3">
           <div className="text-4xl">🎉</div>
           <p className="text-base font-black text-green-700">
@@ -156,7 +183,7 @@ export default function InlineCodForm({
   }
 
   return (
-    <div className="px-4 py-3">
+    <div className="px-4 py-3" dir={dir} lang={lang}>
       <style>{`@keyframes codAttn {
         0%   { box-shadow: 0 0 0 0 rgba(251,191,36,0); }
         20%  { box-shadow: 0 0 0 4px rgba(251,191,36,0.55); }
@@ -164,23 +191,28 @@ export default function InlineCodForm({
       }`}</style>
       <div ref={cardRef} className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm">
         <p className="text-xs font-black text-gray-400 uppercase tracking-widest mb-4">📦 {tx.heading}</p>
-        <form onSubmit={submit} className="space-y-3" dir={dir}>
-          <input ref={nameRef} required value={form.name} onChange={(e) => setF("name", e.target.value)}
-            placeholder={tx.name}
-            className="w-full text-sm border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-200 bg-gray-50" />
-          <input required type="tel" value={form.phone} onChange={(e) => setF("phone", e.target.value)}
-            placeholder={tx.phone} dir={phoneDir === "auto" ? fieldDir(form.phone) : phoneDir}
-            className="w-full text-sm border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-200 bg-gray-50" />
+        <form onSubmit={submit} className="space-y-3" dir={dir} noValidate>
+          <input ref={nameRef} required aria-required="true" value={form.name} onChange={(e) => setF("name", e.target.value)}
+            placeholder={tx.name} aria-label={tx.name} aria-invalid={missing.name || undefined}
+            aria-describedby={missing.name ? "cod-err-name" : undefined} style={fieldStyle}
+            className={`w-full text-sm border rounded-xl px-4 py-3 text-start focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-200 bg-gray-50 ${missing.name ? "border-red-300" : "border-gray-200"}`} />
+          {missing.name && <p id="cod-err-name" role="alert" className="-mt-1.5 text-xs text-red-500 text-start">{tx.requiredName}</p>}
+          <input ref={phoneRef} required aria-required="true" type="tel" value={form.phone} onChange={(e) => setF("phone", e.target.value)}
+            placeholder={tx.phone} aria-label={tx.phone} aria-invalid={missing.phone || undefined}
+            aria-describedby={missing.phone ? "cod-err-phone" : undefined}
+            dir={phoneDir === "auto" ? fieldDir(form.phone) : phoneDir} style={phoneStyle}
+            className={`w-full text-sm border rounded-xl px-4 py-3 text-start focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-200 bg-gray-50 ${missing.phone ? "border-red-300" : "border-gray-200"}`} />
+          {missing.phone && <p id="cod-err-phone" role="alert" className="-mt-1.5 text-xs text-red-500 text-start">{tx.requiredPhone}</p>}
           <input value={form.city} onChange={(e) => setF("city", e.target.value)}
-            placeholder={tx.city}
-            className="w-full text-sm border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-200 bg-gray-50" />
+            placeholder={tx.city} aria-label={tx.city} style={fieldStyle}
+            className="w-full text-sm border border-gray-200 rounded-xl px-4 py-3 text-start focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-200 bg-gray-50" />
           {cfg.showAddress !== false && (
             <input value={form.address} onChange={(e) => setF("address", e.target.value)}
-              placeholder={tx.address}
-              className="w-full text-sm border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-200 bg-gray-50" />
+              placeholder={tx.address} aria-label={tx.address} style={fieldStyle}
+              className="w-full text-sm border border-gray-200 rounded-xl px-4 py-3 text-start focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-200 bg-gray-50" />
           )}
           {status === "error" && (
-            <p className="text-xs text-red-500 text-center">{tx.error}</p>
+            <p role="alert" className="text-xs text-red-500 text-center">{tx.error}</p>
           )}
           <button type="submit" disabled={status === "submitting"}
             className="w-full flex items-center justify-center gap-2 py-4 bg-amber-400 hover:bg-amber-500 active:scale-[0.98] text-white rounded-2xl font-black text-base transition-all shadow-lg shadow-amber-200 disabled:opacity-70">
